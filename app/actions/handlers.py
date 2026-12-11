@@ -8,7 +8,7 @@ import app.actions.client as client
 
 from typing import Optional
 
-from app.actions.configurations import AuthenticateConfig, FetchSamplesConfig, PullObservationsConfig
+from app.actions.configurations import DEFAULT_SUBJECT_TYPE, AuthenticateConfig, FetchSamplesConfig, PullObservationsConfig
 from app.services.activity_logger import activity_logger, log_action_activity
 from app.services.errors import ConfigurationNotFound
 from app.services.gundi import send_observations_to_gundi
@@ -127,7 +127,7 @@ async def _get_positions_with_session_refresh(
     return await client.get_positions_list(base_url, session_id)
 
 
-async def filter_and_transform(devices, integration_id, action_id):
+async def filter_and_transform(devices, integration_id, action_id, subject_type=DEFAULT_SUBJECT_TYPE):
     """Transform Wialon device data to Gundi observation format."""
     def transform(device):
         device_id = device.id
@@ -143,6 +143,7 @@ async def filter_and_transform(devices, integration_id, action_id):
             "source": device_id,
             "source_name": device_name,
             'type': 'tracking-device',
+            "subject_type": subject_type,
             "recorded_at": recorded_at,
             "location": {
                 "lat": lat,
@@ -303,7 +304,8 @@ async def action_pull_observations(integration, action_config: PullObservationsC
         transformed_data, devices_without_position = await filter_and_transform(
             vehicles.items,
             str(integration.id),
-            "pull_observations"
+            "pull_observations",
+            subject_type=action_config.subject_type,
         )
 
         # Log activity if there are devices without position data
