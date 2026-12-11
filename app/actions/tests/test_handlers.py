@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 import backoff
 import app.actions.handlers as handlers
 import app.actions.client as client
-from app.actions.configurations import AuthenticateConfig
+from app.actions.configurations import AuthenticateConfig, PullObservationsConfig
 from gundi_core.events.integrations import LogLevel
 
 
@@ -357,3 +357,34 @@ async def test_action_pull_observations_retries_three_times_without_max_time(
     assert fetch_mock.await_count == 3
     assert result["observations_extracted"] == 0
     assert "error" not in result
+
+
+@pytest.mark.parametrize("configured, expected", [(None, "truck"), ("", "truck"), ("  car ", "car")])
+def test_pull_config_subject_type_defaults_to_truck(configured, expected):
+    data = {} if configured is None else {"subject_type": configured}
+
+    assert PullObservationsConfig.parse_obj(data).subject_type == expected
+
+
+@pytest.mark.asyncio
+async def test_action_pull_observations_sends_the_configured_subject_type(
+    mock_integration, mock_publish_event, mock_state_manager
+):
+    pos = client.WialonDataResponsePos(t=1780000000, f=0, y=3.0, x=4.0, c=0, z=0.0, s=0, sc=0)
+    vehicles = client.WialonResponse(items=[client.WialonDataResponse(nm="Truck 1", id=1, pos=pos)])
+    mock_auth_config = MagicMock()
+    mock_auth_config.token.get_secret_value.return_value = 'test-token'
+
+    with patch.object(handlers, 'get_auth_config', return_value=mock_auth_config), \
+         patch.object(handlers, '_get_positions_with_session_refresh', new=AsyncMock(return_value=vehicles)), \
+         patch.object(handlers, 'send_observations_to_gundi', new=AsyncMock(return_value={"status": "ok"})) as mock_send:
+        await handlers.action_pull_observations(mock_integration, PullObservationsConfig(subject_type="car"))
+
+    observations = mock_send.await_args.kwargs["observations"]
+    assert [o["subject_type"] for o in observations] == ["car"]
+
+
+def test_type_description_defaults_to_the_portal_text():
+    from app import settings
+
+    assert settings.INTEGRATION_TYPE_DESCRIPTION == "Fleet locations from any Wialon-connected tracker."
